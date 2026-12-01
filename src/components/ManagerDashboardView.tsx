@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  BadgeCheck,
   BarChart3,
   Building2,
   Calendar,
@@ -34,21 +35,24 @@ export function ManagerDashboardView() {
   const metrics = useMemo(() => {
     const total = deliveries.length;
     let regularCount = 0;
+    let employeeCount = 0;
     let exceptionCount = 0;
 
     const byBranch: Record<
       BranchName,
-      { total: number; regular: number; exception: number }
+      { total: number; regular: number; employee: number; exception: number }
     > = {
-      'Quixadá (Matriz)': { total: 0, regular: 0, exception: 0 },
-      Quixeramobim: { total: 0, regular: 0, exception: 0 },
-      'Morada Nova': { total: 0, regular: 0, exception: 0 },
-      Iguatu: { total: 0, regular: 0, exception: 0 },
+      'Quixadá (Matriz)': { total: 0, regular: 0, employee: 0, exception: 0 },
+      Quixeramobim: { total: 0, regular: 0, employee: 0, exception: 0 },
+      'Morada Nova': { total: 0, regular: 0, employee: 0, exception: 0 },
+      Iguatu: { total: 0, regular: 0, employee: 0, exception: 0 },
     };
 
     for (const d of deliveries) {
       if (d.type === 'MANAGER_EXCEPTION') {
         exceptionCount += 1;
+      } else if (d.type === 'EMPLOYEE_INTERNAL') {
+        employeeCount += 1;
       } else {
         regularCount += 1;
       }
@@ -57,6 +61,8 @@ export function ManagerDashboardView() {
         byBranch[d.branch].total += 1;
         if (d.type === 'MANAGER_EXCEPTION') {
           byBranch[d.branch].exception += 1;
+        } else if (d.type === 'EMPLOYEE_INTERNAL') {
+          byBranch[d.branch].employee += 1;
         } else {
           byBranch[d.branch].regular += 1;
         }
@@ -64,13 +70,16 @@ export function ManagerDashboardView() {
     }
 
     const regularPct = total > 0 ? Math.round((regularCount / total) * 100) : 0;
+    const employeePct = total > 0 ? Math.round((employeeCount / total) * 100) : 0;
     const exceptionPct = total > 0 ? Math.round((exceptionCount / total) * 100) : 0;
 
     return {
       total,
       regularCount,
+      employeeCount,
       exceptionCount,
       regularPct,
+      employeePct,
       exceptionPct,
       byBranch,
     };
@@ -204,7 +213,7 @@ export function ManagerDashboardView() {
       ) : (
         <>
           {/* Primary KPI Row */}
-          <section className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
+          <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
         <div className="soft-card rounded-3xl border border-[#DDE7D9] p-6">
           <div className="text-xs font-medium text-[#64795A] uppercase tracking-wider">
             Total de Calendários Entregues
@@ -230,12 +239,34 @@ export function ManagerDashboardView() {
             </span>
             {!dataLoading && (
               <span className="text-sm font-medium text-[#64795A] tabular-nums">
-                {metrics.regularPct}% do total
+                {metrics.regularPct}%
               </span>
             )}
           </div>
           <p className="text-xs text-[#64795A] mt-2">
-            Primeira unidade por cliente (regra padrão)
+            Primeira unidade por cliente
+          </p>
+        </div>
+
+        <div className="soft-card rounded-3xl border border-[#DDE7D9] p-6">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-[#64795A] uppercase tracking-wider">
+              Colaboradores (0000)
+            </span>
+            <BadgeCheck className="w-4 h-4 text-[#5E6954]" />
+          </div>
+          <div className="flex items-baseline gap-2.5 mt-2">
+            <span className="font-display font-bold text-4xl text-[#5E6954] tabular-nums">
+              {dataLoading ? '—' : metrics.employeeCount}
+            </span>
+            {!dataLoading && (
+              <span className="text-sm font-medium text-[#64795A] tabular-nums">
+                {metrics.employeePct}%
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-[#64795A] mt-2">
+            Liberações internas da equipe
           </p>
         </div>
 
@@ -252,12 +283,12 @@ export function ManagerDashboardView() {
             </span>
             {!dataLoading && (
               <span className="text-sm font-medium text-[#64795A] tabular-nums">
-                {metrics.exceptionPct}% do total
+                {metrics.exceptionPct}%
               </span>
             )}
           </div>
           <p className="text-xs text-[#64795A] mt-2">
-            Entregas adicionais liberadas com PIN de gerência
+            Autorizadas com PIN de gerência
           </p>
         </div>
       </section>
@@ -302,8 +333,9 @@ export function ManagerDashboardView() {
                       style={{ width: `${sharePct}%` }}
                     />
                   </div>
-                  <div className="flex items-center justify-between text-xs text-[#64795A] tabular-nums">
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs text-[#64795A] tabular-nums">
                     <span>Comuns: {stat.regular}</span>
+                    <span>Colab.: {stat.employee}</span>
                     <span>Exceções: {stat.exception}</span>
                   </div>
                 </div>
@@ -395,6 +427,7 @@ export function ManagerDashboardView() {
               >
                 <option value="ALL">Todos os Tipos</option>
                 <option value="REGULAR">Entrega Comum</option>
+                <option value="EMPLOYEE_INTERNAL">Colaborador (0000)</option>
                 <option value="MANAGER_EXCEPTION">Exceção Gerencial</option>
               </select>
             </div>
@@ -457,6 +490,10 @@ export function ManagerDashboardView() {
                         {isException ? (
                           <span className="font-semibold text-xs text-[#D97706]">
                             [LIBERAÇÃO GERENCIAL]
+                          </span>
+                        ) : item.type === 'EMPLOYEE_INTERNAL' ? (
+                          <span className="font-semibold text-xs text-[#5E6954]">
+                            Colaborador da Empresa (Interno)
                           </span>
                         ) : (
                           <span className="font-medium text-xs text-[#649A4E]">

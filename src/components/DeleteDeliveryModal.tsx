@@ -31,7 +31,8 @@ export function DeleteDeliveryModal({
 
   if (!delivery) return null;
 
-  const isOnlyDelivery = customerDeliveryCount <= 1;
+  const isEmployeeInternal = delivery.type === 'EMPLOYEE_INTERNAL';
+  const isOnlyDelivery = !isEmployeeInternal && customerDeliveryCount <= 1;
 
   const handleDigit = (digit: string) => {
     if (pin.length < 4) {
@@ -61,7 +62,9 @@ export function DeleteDeliveryModal({
       pushToast({
         kind: 'exception',
         title: 'Entrega Estornada com Sucesso',
-        description: isOnlyDelivery
+        description: isEmployeeInternal
+          ? `Registro interno de colaborador (${delivery.customerName}) removido da auditoria.`
+          : isOnlyDelivery
           ? `Registro removido. O cliente ${delivery.customerName} (#${delivery.registrationNumber}) voltou a ficar liberado para retirada.`
           : `Entrega removida de ${delivery.customerName} (#${delivery.registrationNumber}). Contagem ajustada automaticamente.`,
       });
@@ -128,6 +131,8 @@ export function DeleteDeliveryModal({
             <p className="text-xs font-medium text-[#64795A]">
               {delivery.type === 'MANAGER_EXCEPTION'
                 ? `[LIBERAÇÃO GERENCIAL] ${delivery.justification}`
+                : isEmployeeInternal
+                ? 'Colaborador da Empresa (Liberação Interna — #0000)'
                 : 'Entrega Comum (1 unidade)'}
             </p>
           </div>
@@ -136,7 +141,12 @@ export function DeleteDeliveryModal({
           <div className="rounded-2xl bg-[#D97706]/10 border border-[#D97706]/30 p-3.5 flex items-start gap-2.5 text-xs text-[#575A4E] leading-relaxed">
             <AlertTriangle className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5" />
             <span>
-              {isOnlyDelivery ? (
+              {isEmployeeInternal ? (
+                <>
+                  Esta é uma <strong>liberação interna para colaborador (código 0000)</strong>. Ao
+                  excluir, apenas este lançamento será removido da auditoria e da contagem.
+                </>
+              ) : isOnlyDelivery ? (
                 <>
                   Esta é a <strong>única retirada</strong> registrada para este cadastro. Ao
                   excluir, o cliente voltará a ficar <strong>LIBERADO PARA RETIRADA</strong> em

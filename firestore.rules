@@ -131,6 +131,7 @@ service cloud.firestore {
         ]) &&
         isValidRegistrationNumber(data.registrationNumber) &&
         data.registrationNumber == regNum &&
+        data.registrationNumber != '0000' &&
         data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
         data.hasPickedUp is bool && data.hasPickedUp == true &&
         data.deliveryCount is int && data.deliveryCount >= 1 && data.deliveryCount <= 100 &&
@@ -167,11 +168,12 @@ service cloud.firestore {
         isValidRegistrationNumber(data.registrationNumber) &&
         data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 120 &&
         isValidBranch(data.branch) &&
-        data.type is string && data.type in ['REGULAR', 'MANAGER_EXCEPTION'] &&
+        data.type is string && data.type in ['REGULAR', 'MANAGER_EXCEPTION', 'EMPLOYEE_INTERNAL'] &&
         data.justification is string && data.justification.size() <= 300 &&
         (
-          (data.type == 'REGULAR' && data.justification.size() == 0) ||
-          (data.type == 'MANAGER_EXCEPTION' && data.justification.size() >= 3)
+          (data.type == 'REGULAR' && data.registrationNumber != '0000' && data.justification.size() == 0) ||
+          (data.type == 'EMPLOYEE_INTERNAL' && data.registrationNumber == '0000' && data.justification.size() == 0) ||
+          (data.type == 'MANAGER_EXCEPTION' && data.registrationNumber != '0000' && data.justification.size() >= 3)
         ) &&
         data.operatorLabel is string && data.operatorLabel.size() >= 1 && data.operatorLabel.size() <= 80 &&
         data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
@@ -270,6 +272,7 @@ service cloud.firestore {
 
       allow create: if isAuthorizedOperator() &&
         isValidRegistrationNumber(registrationNumber) &&
+        registrationNumber != '0000' &&
         isValidCustomer(incoming(), registrationNumber) &&
         incoming().ownerUid == request.auth.uid &&
         incoming().deliveryCount == 1 &&
@@ -308,6 +311,10 @@ service cloud.firestore {
         incoming().deliveredAt == request.time &&
         (
           (
+            incoming().type == 'EMPLOYEE_INTERNAL' &&
+            incoming().registrationNumber == '0000'
+          ) ||
+          (
             incoming().type == 'REGULAR' &&
             !exists(/databases/$(database)/documents/customers/$(incoming().registrationNumber)) &&
             existsAfter(/databases/$(database)/documents/customers/$(incoming().registrationNumber)) &&
@@ -326,6 +333,7 @@ service cloud.firestore {
       allow delete: if isAuthorizedOperator() &&
         isValidId(deliveryId) &&
         (
+          (existing().type == 'EMPLOYEE_INTERNAL' && existing().registrationNumber == '0000') ||
           !existsAfter(/databases/$(database)/documents/customers/$(existing().registrationNumber)) ||
           getAfter(/databases/$(database)/documents/customers/$(existing().registrationNumber)).data.deliveryCount ==
             get(/databases/$(database)/documents/customers/$(existing().registrationNumber)).data.deliveryCount - 1

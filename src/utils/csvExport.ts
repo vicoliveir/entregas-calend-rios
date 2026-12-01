@@ -23,7 +23,11 @@ export function exportDeliveriesToCsv(records: DeliveryRecord[], filenamePrefix 
   const rows = records.map((item) => {
     const dateStr = formatDateTimeBR(item.deliveredAt?.toDate() ?? null);
     const typeLabel =
-      item.type === 'MANAGER_EXCEPTION' ? '[LIBERAÇÃO GERENCIAL]' : 'Entrega Comum';
+      item.type === 'MANAGER_EXCEPTION'
+        ? '[LIBERAÇÃO GERENCIAL]'
+        : item.type === 'EMPLOYEE_INTERNAL'
+        ? 'Colaborador da Empresa (Interno)'
+        : 'Entrega Comum';
     return [
       dateStr,
       item.registrationNumber,

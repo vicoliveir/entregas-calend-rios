@@ -177,10 +177,11 @@
         },
         "type": {
           "type": "string",
-          "description": "Classificação da entrega: comum ou exceção autorizada pela gerência.",
+          "description": "Classificação da entrega: comum, exceção autorizada pela gerência ou liberação interna para colaborador (código 0000).",
           "enum": [
             "REGULAR",
-            "MANAGER_EXCEPTION"
+            "MANAGER_EXCEPTION",
+            "EMPLOYEE_INTERNAL"
           ]
         },
         "justification": {

@@ -13,7 +13,7 @@ export const BRANCHES: readonly BranchName[] = [
   'Iguatu',
 ] as const;
 
-export type DeliveryType = 'REGULAR' | 'MANAGER_EXCEPTION';
+export type DeliveryType = 'REGULAR' | 'MANAGER_EXCEPTION' | 'EMPLOYEE_INTERNAL';
 
 export interface CustomerRecord {
   registrationNumber: string;
@@ -60,6 +60,7 @@ export interface ToastMessage {
 }
 
 export const MANAGER_PIN = '1397';
+export const EMPLOYEE_INTERNAL_CODE = '0000';
 export const BOOTSTRAP_ADMIN_EMAIL = 'victorhugoqxd@gmail.com';
 export const DEFAULT_CASHIER_USER = 'caixa';
 export const DEFAULT_CASHIER_PASS = 'campo2026';

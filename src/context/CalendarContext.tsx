@@ -26,6 +26,8 @@ import {
   DEFAULT_CASHIER_PASS,
   DEFAULT_CASHIER_USER,
   DeliveryRecord,
+  DeliveryType,
+  EMPLOYEE_INTERNAL_CODE,
   ToastMessage,
 } from '../types';
 import {
@@ -81,6 +83,7 @@ interface CalendarContextValue {
   removeAuthorizedEmail: (emailDocId: string) => Promise<void>;
 
   confirmRegularDelivery: (registrationNumber: string, fullName: string) => Promise<void>;
+  confirmEmployeeDelivery: (fullName: string) => Promise<void>;
   confirmManagerException: (customer: CustomerRecord, justification: string) => Promise<void>;
   deleteDelivery: (delivery: DeliveryRecord) => Promise<void>;
 
@@ -318,12 +321,18 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
       (snapshot) => {
         const list: DeliveryRecord[] = snapshot.docs.map((docSnap) => {
           const data = docSnap.data();
+          const parsedType: DeliveryType =
+            data.type === 'MANAGER_EXCEPTION'
+              ? 'MANAGER_EXCEPTION'
+              : data.type === 'EMPLOYEE_INTERNAL'
+              ? 'EMPLOYEE_INTERNAL'
+              : 'REGULAR';
           return {
             id: docSnap.id,
             registrationNumber: String(data.registrationNumber ?? ''),
             customerName: String(data.customerName ?? ''),
             branch: data.branch as BranchName,
-            type: data.type === 'MANAGER_EXCEPTION' ? 'MANAGER_EXCEPTION' : 'REGULAR',
+            type: parsedType,
             justification: String(data.justification ?? ''),
             operatorLabel: String(data.operatorLabel ?? 'caixa'),
             ownerUid: String(data.ownerUid ?? ''),
@@ -614,6 +623,40 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
     [user, cashierSession, authorizationStatus, authorizedProfile]
   );
 
+  const confirmEmployeeDelivery = useCallback(
+    async (rawFullName: string) => {
+      if (!user || !cashierSession || authorizationStatus !== 'authorized') {
+        throw new Error('Terminal não autorizado.');
+      }
+
+      const cleanName = sanitizeFullName(rawFullName);
+      if (!isValidFullName(cleanName)) {
+        throw new Error('Informe o Nome e Sobrenome do colaborador (mínimo 2 caracteres).');
+      }
+
+      const deliveryRef = doc(collection(db, 'deliveries'));
+      const operatorLabel = sanitizeOperatorLabel(
+        authorizedProfile?.label || user.email || cashierSession.operatorName
+      );
+
+      try {
+        await setDoc(deliveryRef, {
+          registrationNumber: EMPLOYEE_INTERNAL_CODE,
+          customerName: cleanName,
+          branch: cashierSession.activeBranch,
+          type: 'EMPLOYEE_INTERNAL',
+          justification: '',
+          operatorLabel,
+          ownerUid: user.uid,
+          deliveredAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, `deliveries/${deliveryRef.id}`);
+      }
+    },
+    [user, cashierSession, authorizationStatus, authorizedProfile]
+  );
+
   const confirmManagerException = useCallback(
     async (customer: CustomerRecord, rawJustification: string) => {
       if (!user || !cashierSession || authorizationStatus !== 'authorized') {
@@ -663,6 +706,18 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
     async (targetDelivery: DeliveryRecord) => {
       if (!user || authorizationStatus !== 'authorized') {
         throw new Error('Terminal não autorizado.');
+      }
+
+      if (
+        targetDelivery.type === 'EMPLOYEE_INTERNAL' &&
+        targetDelivery.registrationNumber === EMPLOYEE_INTERNAL_CODE
+      ) {
+        try {
+          await deleteDoc(doc(db, 'deliveries', targetDelivery.id));
+        } catch (error) {
+          handleFirestoreError(error, OperationType.DELETE, `deliveries/${targetDelivery.id}`);
+        }
+        return;
       }
 
       const regNum = targetDelivery.registrationNumber;
@@ -736,6 +791,7 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
       updateAuthorizedEmail,
       removeAuthorizedEmail,
       confirmRegularDelivery,
+      confirmEmployeeDelivery,
       confirmManagerException,
       deleteDelivery,
       toasts,
@@ -765,6 +821,7 @@ export function CalendarProvider({ children }: { children: React.ReactNode }) {
       updateAuthorizedEmail,
       removeAuthorizedEmail,
       confirmRegularDelivery,
+      confirmEmployeeDelivery,
       confirmManagerException,
       deleteDelivery,
       toasts,

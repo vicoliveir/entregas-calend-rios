@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BadgeCheck,
   Building2,
   CalendarCheck2,
   CheckCircle2,
@@ -11,7 +12,7 @@ import {
   User as UserIcon,
   X,
 } from 'lucide-react';
-import { CustomerRecord } from '../types';
+import { CustomerRecord, EMPLOYEE_INTERNAL_CODE } from '../types';
 import { useCalendar } from '../context/CalendarContext';
 import {
   formatDateTimeBR,
@@ -30,6 +31,7 @@ export function PosCounterView() {
     deliveries,
     dataLoading,
     confirmRegularDelivery,
+    confirmEmployeeDelivery,
     pushToast,
   } = useCalendar();
 
@@ -45,13 +47,15 @@ export function PosCounterView() {
 
   const cleanReg = sanitizeRegistrationNumber(regInput);
   const hasRegInput = isValidRegistrationNumber(cleanReg);
+  const isEmployeeCode = cleanReg === EMPLOYEE_INTERNAL_CODE;
 
-  // Instant lookup against real-time Firestore customers map
-  const existingCustomer = hasRegInput ? customersByNumber.get(cleanReg) ?? null : null;
+  // Instant lookup against real-time Firestore customers map (code 0000 bypasses customer lock)
+  const existingCustomer =
+    hasRegInput && !isEmployeeCode ? customersByNumber.get(cleanReg) ?? null : null;
   const isBlocked = Boolean(existingCustomer && existingCustomer.hasPickedUp);
-  const isEligible = hasRegInput && !isBlocked;
+  const isEligible = hasRegInput && (isEmployeeCode || !isBlocked);
 
-  // Auto-fill name when an existing customer matches; keep manual entry for new customers
+  // Auto-fill name when an existing customer matches; keep manual entry for new customers & code 0000
   useEffect(() => {
     if (existingCustomer) {
       setNameInput(existingCustomer.fullName);
@@ -89,30 +93,44 @@ export function PosCounterView() {
     const cleaned = sanitizeRegistrationNumber(raw);
     setRegInput(cleaned);
     setLocalError(null);
-    if (!customersByNumber.has(cleaned) && existingCustomer) {
+    if ((cleaned === EMPLOYEE_INTERNAL_CODE || !customersByNumber.has(cleaned)) && existingCustomer) {
       setNameInput('');
     }
   };
 
-  const handleConfirmRegular = async (e: React.FormEvent) => {
+  const handleConfirmDelivery = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!cashierSession || !isEligible) return;
 
     setLocalError(null);
     if (!isValidFullName(nameInput)) {
-      setLocalError('Digite o Nome e Sobrenome do cliente para confirmar a retirada.');
+      setLocalError(
+        isEmployeeCode
+          ? 'Digite o Nome e Sobrenome do colaborador para confirmar a liberação interna.'
+          : 'Digite o Nome e Sobrenome do cliente para confirmar a retirada.'
+      );
       return;
     }
 
     setSubmitting(true);
     try {
-      await confirmRegularDelivery(cleanReg, nameInput);
-      playSuccessChime();
-      pushToast({
-        kind: 'success',
-        title: 'Entrega de 1 Calendário Confirmada',
-        description: `${nameInput.trim()} (#${cleanReg}) · ${cashierSession.activeBranch}`,
-      });
+      if (isEmployeeCode) {
+        await confirmEmployeeDelivery(nameInput);
+        playSuccessChime();
+        pushToast({
+          kind: 'success',
+          title: 'Liberação Interna Registrada (Colaborador)',
+          description: `${nameInput.trim()} (Colaborador #${EMPLOYEE_INTERNAL_CODE}) · ${cashierSession.activeBranch}`,
+        });
+      } else {
+        await confirmRegularDelivery(cleanReg, nameInput);
+        playSuccessChime();
+        pushToast({
+          kind: 'success',
+          title: 'Entrega de 1 Calendário Confirmada',
+          description: `${nameInput.trim()} (#${cleanReg}) · ${cashierSession.activeBranch}`,
+        });
+      }
       resetFormForNextCustomer();
     } catch (err) {
       setLocalError(
@@ -179,7 +197,7 @@ export function PosCounterView() {
             )}
           </div>
 
-          <form onSubmit={(e) => void handleConfirmRegular(e)} className="space-y-6">
+          <form onSubmit={(e) => void handleConfirmDelivery(e)} className="space-y-6">
             {/* Field 1: Registration Number (Primary Numeric Search) */}
             <div className="space-y-2">
               <label
@@ -220,16 +238,21 @@ export function PosCounterView() {
               </div>
             </div>
 
-            {/* Field 2: Customer Full Name (Auto-filled or Manual for New) */}
+            {/* Field 2: Customer or Employee Full Name */}
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <label
                   htmlFor="customer-full-name"
                   className="block text-sm font-semibold text-[#575A4E]"
                 >
-                  Nome e Sobrenome do Cliente
+                  {isEmployeeCode ? 'Nome e Sobrenome do Colaborador' : 'Nome e Sobrenome do Cliente'}
                 </label>
-                {hasRegInput && !existingCustomer && (
+                {isEmployeeCode && (
+                  <span className="text-xs text-[#5E6954] font-semibold">
+                    Código 0000 — liberação ilimitada
+                  </span>
+                )}
+                {hasRegInput && !isEmployeeCode && !existingCustomer && (
                   <span className="text-xs text-[#649A4E] font-medium">
                     Novo cadastro — preencher no balcão
                   </span>
@@ -255,7 +278,9 @@ export function PosCounterView() {
                     setLocalError(null);
                   }}
                   placeholder={
-                    hasRegInput
+                    isEmployeeCode
+                      ? 'Digite o nome e sobrenome do colaborador...'
+                      : hasRegInput
                       ? 'Digite o nome e sobrenome do cliente...'
                       : 'Informe o número de cadastro acima primeiro'
                   }
@@ -277,8 +302,57 @@ export function PosCounterView() {
                 </p>
                 <p className="text-sm text-[#64795A] mt-1 max-w-md mx-auto">
                   Digite o número de cadastro do cliente para verificar instantaneamente a
-                  disponibilidade de retirada em toda a rede Casa do Campo.
+                  disponibilidade (ou <strong className="text-[#575A4E] tabular-nums">0000</strong>{' '}
+                  para liberação interna de colaborador).
                 </p>
+              </div>
+            ) : isEmployeeCode ? (
+              /* CÓDIGO EXCLUSIVO 0000: LIBERAÇÃO INTERNA PARA COLABORADOR (ILIMITADA) */
+              <div className="space-y-5">
+                <div className="rounded-2xl bg-[#5E6954]/10 border-2 border-[#5E6954]/35 p-5 flex items-start gap-4">
+                  <div className="w-11 h-11 rounded-2xl bg-[#5E6954] text-white flex items-center justify-center shrink-0">
+                    <BadgeCheck className="w-6 h-6" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="inline-flex items-center gap-2 font-display font-bold text-sm sm:text-base text-[#5E6954] tracking-wide">
+                      LIBERAÇÃO INTERNA PARA COLABORADOR
+                    </div>
+                    <p className="text-sm text-[#575A4E] mt-1 leading-relaxed">
+                      {nameInput.trim() ? (
+                        <>
+                          Colaborador da empresa:{' '}
+                          <strong className="font-semibold">{nameInput.trim()}</strong> · Código{' '}
+                          <span className="tabular-nums font-semibold">#{EMPLOYEE_INTERNAL_CODE}</span>{' '}
+                          (liberação ilimitada).
+                        </>
+                      ) : (
+                        <>
+                          Código exclusivo{' '}
+                          <span className="tabular-nums font-semibold">#{EMPLOYEE_INTERNAL_CODE}</span>{' '}
+                          com liberação ilimitada para colaboradores da Casa do Campo. Informe o nome
+                          do colaborador acima para registrar.
+                        </>
+                      )}
+                    </p>
+                  </div>
+                </div>
+
+                {localError && (
+                  <p className="text-sm text-[#C84343] font-medium px-1">{localError}</p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={submitting || !isValidFullName(nameInput)}
+                  className="w-full min-h-[64px] rounded-2xl bg-[#649A4E] hover:bg-[#5E6954] active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed text-white font-display font-semibold text-base sm:text-lg px-6 py-4 flex items-center justify-center gap-3 shadow-lg shadow-[#649A4E]/20 transition-all cursor-pointer"
+                >
+                  <BadgeCheck className="w-6 h-6 shrink-0" />
+                  <span>
+                    {submitting
+                      ? 'Registrando Entrega...'
+                      : 'Confirmar Entrega Interna (Colaborador)'}
+                  </span>
+                </button>
               </div>
             ) : isEligible ? (
               /* CENÁRIO A: CLIENTE APTO / NUNCA RETIROU */
@@ -466,6 +540,11 @@ export function PosCounterView() {
                       {item.type === 'MANAGER_EXCEPTION' && (
                         <p className="text-[11px] font-semibold text-[#D97706] mt-1">
                           [LIBERAÇÃO GERENCIAL]
+                        </p>
+                      )}
+                      {item.type === 'EMPLOYEE_INTERNAL' && (
+                        <p className="text-[11px] font-semibold text-[#5E6954] mt-1">
+                          Colaborador da Empresa (Interno)
                         </p>
                       )}
                     </div>
